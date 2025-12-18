@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebSocket Chatbot Client</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        #messages {
+            border: 1px solid #ccc;
+            height: 400px;
+            overflow-y: auto;
+            padding: 10px;
+            margin-bottom: 10px;
+            background: #f9f9f9;
+        }
+        .message {
+            margin: 5px 0;
+            padding: 5px;
+        }
+        .user {
+            color: #0066cc;
+        }
+        .bot {
+            color: #009900;
+        }
+        .citation {
+            font-size: 0.9em;
+            color: #666;
+            margin-left: 20px;
+            font-style: italic;
+        }
+        .action {
+            background: #fff3cd;
+            padding: 10px;
+            margin: 10px 0;
+            border-left: 4px solid #ffc107;
+        }
+        button {
+            padding: 8px 16px;
+            margin: 5px;
+            cursor: pointer;
+        }
+        input {
+            width: 70%;
+            padding: 8px;
+        }
+        #status {
+            margin: 10px 0;
+            padding: 5px;
+        }
+        .connected {
+            color: green;
+        }
+        .disconnected {
+            color: red;
+        }
+    </style>
+</head>
+<body>
+    <h1>WebSocket Chatbot Client</h1>
+    <div id="status" class="disconnected">Disconnected</div>
+    <div id="messages"></div>
+    <div>
+        <input type="text" id="messageInput" placeholder="Type your message..." />
+        <button onclick="sendMessage()">Send</button>
+        <button onclick="cancel()">Cancel</button>
+    </div>
+
+    <script>
+        let ws = null;
+        let currentMessageId = null;
+        let currentResponse = '';
+        let pendingAction = null;
+
+        function connect() {
+            ws = new WebSocket('ws://localhost:8787');
+            
+            ws.onopen = () => {
+                updateStatus('Connected', true);
+                addMessage('System', 'Connected to server', 'system');
+            };
+
+            ws.onmessage = (event) => {
+                const message = JSON.parse(event.data);
+                handleMessage(message);
+            };
+
+            ws.onerror = (error) => {
+                console.error('WebSocket error:', error);
+                updateStatus('Error', false);
+            };
+
+            ws.onclose = () => {
+                updateStatus('Disconnected', false);
+                addMessage('System', 'Disconnected from server', 'system');
+            };
+        }
+
+        function handleMessage(msg) {
+            switch (msg.type) {
+                case 'stream':
+                    currentResponse += msg.delta;
+                    updateLastMessage('Bot', currentResponse, 'bot');
+                    break;
+
+                case 'stream_end':
+                    if (msg.reason === 'cancelled') {
+                        addMessage('System', 'Stream cancelled', 'system');
+                    }
+                    currentResponse = '';
+                    break;
+
+                case 'response':
+                    addMessage('Bot', msg.text, 'bot');
+                    if (msg.citations && msg.citations.length > 0) {
+                        msg.citations.forEach(citation => {
+                            addCitation(citation);
+                        });
+                    }
+                    break;
+
+                case 'action_suggestion':
+                    pendingAction = msg;
+                    showActionSuggestion(msg);
+                    break;
+
+                case 'action_executed':
+                    addMessage('System', `Action executed: ${msg.result.message || (msg.result.ignored ? 'Ignored (duplicate)' : 'Failed')}`, 'system');
+                    pendingAction = null;
+                    break;
+
+                default:
+                    console.log('Unknown message type:', msg);
+            }
+        }
+
+        function sendMessage() {
+            const input = document.getElementById('messageInput');
+            const text = input.value.trim();
+            if (!text || !ws || ws.readyState !== WebSocket.OPEN) return;
+
+            currentMessageId = 'msg-' + Date.now();
+            currentResponse = '';
+
+            ws.send(JSON.stringify({
+                type: 'message',
+                id: currentMessageId,
+                text: text
+            }));
+
+            addMessage('You', text, 'user');
+            input.value = '';
+        }
+
+        function cancel() {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: 'cancel' }));
+            }
+        }
+
+        function confirmAction() {
+            if (pendingAction && ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({
+                    type: 'confirm_action',
+                    suggestionId: pendingAction.suggestionId
+                }));
+            }
+        }
+
+        function addMessage(sender, text, type) {
+            const messages = document.getElementById('messages');
+            const div = document.createElement('div');
+            div.className = `message ${type}`;
+            div.innerHTML = `<strong>${sender}:</strong> ${text}`;
+            messages.appendChild(div);
+            messages.scrollTop = messages.scrollHeight;
+        }
+
+        function updateLastMessage(sender, text, type) {
+            const messages = document.getElementById('messages');
+            const lastMessage = messages.lastElementChild;
+            if (lastMessage && lastMessage.classList.contains(type)) {
+                lastMessage.innerHTML = `<strong>${sender}:</strong> ${text}`;
+            } else {
+                addMessage(sender, text, type);
+            }
+            messages.scrollTop = messages.scrollHeight;
+        }
+
+        function addCitation(citation) {
+            const messages = document.getElementById('messages');
+            const div = document.createElement('div');
+            div.className = 'citation';
+            div.innerHTML = `📄 ${citation.file}: "${citation.snippet}"`;
+            messages.appendChild(div);
+            messages.scrollTop = messages.scrollHeight;
+        }
+
+        function showActionSuggestion(action) {
+            const messages = document.getElementById('messages');
+            const div = document.createElement('div');
+            div.className = 'action';
+            div.innerHTML = `
+                <strong>Action Suggestion:</strong> ${action.action}<br>
+                <button onclick="confirmAction()">Confirm</button>
+            `;
+            messages.appendChild(div);
+            messages.scrollTop = messages.scrollHeight;
+        }
+
+        function updateStatus(text, connected) {
+            const status = document.getElementById('status');
+            status.textContent = text;
+            status.className = connected ? 'connected' : 'disconnected';
+        }
+
+        // Connect on load
+        connect();
+
+        // Allow Enter key to send
+        document.getElementById('messageInput').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+    </script>
+</body>
+</html>
+

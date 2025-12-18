@@ -1,0 +1,26 @@
+{
+  "name": "websocket-chatbot",
+  "version": "1.0.0",
+  "description": "WebSocket server with grounding, actions, and streaming",
+  "main": "dist/server.js",
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "dev": "tsx watch src/server.ts",
+    "test": "tsx src/test.ts"
+  },
+  "keywords": ["websocket", "chatbot", "rag", "streaming"],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "ws": "^8.16.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "@types/ws": "^8.5.10",
+    "tsx": "^4.7.0",
+    "typescript": "^5.3.3"
+  }
+}
+
